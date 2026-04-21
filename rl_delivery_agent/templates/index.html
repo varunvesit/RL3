@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RL Delivery Agent</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0e0e10; --bg2: #16161a; --bg3: #1e1e24;
+    --border: #2a2a35; --text: #e4e4ef; --muted: #888;
+    --green: #2ecc71; --amber: #f39c12; --red: #e74c3c;
+    --blue: #3498db; --purple: #9b59b6;
+    --accent: #6c63ff;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+
+  header { background:var(--bg2); border-bottom:1px solid var(--border); padding:14px 28px; display:flex; align-items:center; gap:16px; }
+  header h1 { font-size:18px; font-weight:600; letter-spacing:-.01em; }
+  .pill { font-size:11px; padding:3px 10px; border-radius:20px; border:1px solid var(--border); color:var(--muted); }
+  .pill.live { border-color:var(--green); color:var(--green); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.5} }
+
+  .layout { display:grid; grid-template-columns:220px 1fr; height:calc(100vh - 53px); }
+
+  /* Sidebar */
+  .sidebar { background:var(--bg2); border-right:1px solid var(--border); display:flex; flex-direction:column; }
+  .nav-item { display:flex; align-items:center; gap:10px; padding:12px 20px; cursor:pointer; font-size:13px; color:var(--muted); transition:all .15s; border-left:3px solid transparent; }
+  .nav-item:hover { color:var(--text); background:var(--bg3); }
+  .nav-item.active { color:var(--text); border-left-color:var(--accent); background:var(--bg3); }
+  .nav-icon { font-size:16px; }
+
+  .stat-block { padding:16px 20px; border-top:1px solid var(--border); }
+  .stat-block label { font-size:10px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); display:block; margin-bottom:4px; }
+  .stat-val { font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .stat-val.green { color:var(--green); }
+  .stat-val.amber { color:var(--amber); }
+  .stat-val.red { color:var(--red); }
+
+  /* Main */
+  main { overflow-y:auto; }
+  .panel { display:none; padding:24px; flex-direction:column; gap:20px; }
+  .panel.active { display:flex; }
+
+  .section-hd { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-bottom:10px; }
+
+  /* Cards */
+  .card { background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:18px; }
+  .card-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; }
+  .metric-card { background:var(--bg3); border:1px solid var(--border); border-radius:8px; padding:14px; }
+  .metric-card .label { font-size:11px; color:var(--muted); margin-bottom:4px; }
+  .metric-card .value { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
+
+  /* Grid canvas */
+  .grid-wrap { display:grid; grid-template-columns:380px 1fr; gap:20px; align-items:start; }
+  canvas#gridCanvas { border:1px solid var(--border); border-radius:10px; cursor:pointer; background:#111; }
+
+  /* Controls */
+  .controls { display:flex; gap:10px; flex-wrap:wrap; }
+  button { padding:8px 18px; border:1px solid var(--border); background:var(--bg3); color:var(--text); border-radius:7px; font-size:13px; cursor:pointer; transition:all .15s; }
+  button:hover { background:var(--border); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.primary:hover { opacity:.85; }
+  button.danger { background:var(--red); border-color:var(--red); color:#fff; }
+  button:disabled { opacity:.35; cursor:not-allowed; }
+  button.small { padding:5px 12px; font-size:12px; }
+
+  /* Battery */
+  .bat-bar { height:6px; border-radius:3px; background:var(--bg3); overflow:hidden; margin-top:4px; }
+  .bat-fill { height:100%; border-radius:3px; transition:width .3s,background .3s; }
+
+  /* Log */
+  .log { background:#0a0a0c; border:1px solid var(--border); border-radius:8px; padding:10px 14px; height:150px; overflow-y:auto; font-size:11px; font-family:'Consolas','Fira Code',monospace; }
+  .log .e { padding:1.5px 0; }
+  .log .e.g { color:var(--green); }
+  .log .e.r { color:var(--red); }
+  .log .e.b { color:var(--blue); }
+  .log .e.a { color:var(--amber); }
+
+  /* Params */
+  .param-row { display:flex; align-items:center; gap:12px; }
+  .param-row label { min-width:150px; font-size:12px; color:var(--muted); }
+  .param-row input[type=range] { flex:1; accent-color:var(--accent); }
+  .param-row .val { min-width:50px; text-align:right; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
+
+  /* Legend */
+  .legend { display:flex; flex-wrap:wrap; gap:12px; font-size:12px; color:var(--muted); }
+  .ld { display:flex; align-items:center; gap:6px; }
+  .ld .dot { width:14px; height:14px; border-radius:3px; flex-shrink:0; }
+
+  /* Keypad */
+  .keypad { display:grid; grid-template-columns:repeat(3,44px); gap:4px; }
+  .keypad button { width:44px; height:38px; padding:0; font-size:16px; }
+
+  input[type=number] { background:var(--bg3); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:6px 10px; font-size:13px; width:80px; }
+
+  .chart-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .chart-box { background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:16px; }
+  .chart-box .chart-label { font-size:11px; color:var(--muted); margin-bottom:8px; }
+  /* Prevent Chart.js from growing canvas height uncontrollably */
+  .chart-box canvas { height:200px !important; max-height:400px; }
+
+  /* Progress bar */
+  .ep-progress { height:4px; border-radius:2px; background:var(--bg3); overflow:hidden; margin-bottom:6px; }
+  .ep-progress .fill { height:100%; background:var(--accent); transition:width .3s; border-radius:2px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🤖 RL Delivery Agent</h1>
+  <span class="pill" id="status-pill">Idle</span>
+  <span class="pill">Q-Learning · Tabular</span>
+  <span class="pill" id="ep-pill">Episode 0 / 200</span>
+</header>
+
+<div class="layout">
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <nav>
+      <div class="nav-item active" onclick="switchTab('train')" id="nav-train"><span class="nav-icon">🎯</span> Training</div>
+      <div class="nav-item" onclick="switchTab('viz')" id="nav-viz"><span class="nav-icon">🗺️</span> Heatmap</div>
+      <div class="nav-item" onclick="switchTab('interact')" id="nav-interact"><span class="nav-icon">🕹️</span> Interact</div>
+      <div class="nav-item" onclick="switchTab('analysis')" id="nav-analysis"><span class="nav-icon">📊</span> Analysis</div>
+    </nav>
+
+    <div style="flex:1"></div>
+
+    <div class="stat-block">
+      <label>Episode Reward</label>
+      <div class="stat-val" id="sb-rew">—</div>
+    </div>
+    <div class="stat-block">
+      <label>Deliveries</label>
+      <div class="stat-val green" id="sb-del">0</div>
+    </div>
+    <div class="stat-block">
+      <label>Epsilon (ε)</label>
+      <div class="stat-val amber" id="sb-eps">1.000</div>
+    </div>
+    <div class="stat-block">
+      <label>Battery</label>
+      <div class="stat-val" id="sb-bat">100%</div>
+      <div class="bat-bar"><div class="bat-fill" id="sb-bat-fill" style="width:100%;background:var(--green)"></div></div>
+    </div>
+  </div>
+
+  <!-- Main panels -->
+  <main>
+
+    <!-- TRAIN -->
+    <div class="panel active" id="tab-train">
+      <div class="ep-progress"><div class="fill" id="ep-prog" style="width:0%"></div></div>
+
+      <div class="grid-wrap">
+        <div>
+          <div class="section-hd">Grid World</div>
+          <canvas id="gridCanvas" width="380" height="380"></canvas>
+          <div class="legend" style="margin-top:10px">
+            <div class="ld"><div class="dot" style="background:#1a4a2e"></div>Charger ⚡</div>
+            <div class="ld"><div class="dot" style="background:#3a2a00"></div>Package 📦</div>
+            <div class="ld"><div class="dot" style="background:#2a2a35"></div>Obstacle ■</div>
+            <div class="ld"><div class="dot" style="background:var(--green)"></div>Agent 🤖</div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div class="section-hd">Controls</div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <label style="font-size:12px;color:var(--muted)">Episodes</label>
+            <input type="number" id="ep-count" value="200" min="10" max="1000">
+          </div>
+          <div class="controls">
+            <button class="primary" id="btn-train" onclick="startTraining()">▶ Train</button>
+            <button id="btn-pause" onclick="pauseTraining()" disabled>⏸ Pause</button>
+            <button id="btn-stop" onclick="stopTraining()" disabled>⏹ Stop</button>
+            <button onclick="resetTraining()">↺ Reset</button>
+          </div>
+
+          <div class="section-hd" style="margin-top:8px">Step Speed</div>
+          <div class="param-row">
+            <label>Anim delay</label>
+            <input type="range" min="0" max="300" value="50" id="anim-speed" oninput="document.getElementById('anim-val').textContent=this.value+'ms'">
+            <span class="val" id="anim-val">50ms</span>
+          </div>
+
+          <div class="section-hd" style="margin-top:8px">Current Episode</div>
+          <div class="card-grid">
+            <div class="metric-card"><div class="label">Position</div><div class="value" id="m-pos" style="font-size:14px">(0,0)</div></div>
+            <div class="metric-card"><div class="label">Step</div><div class="value" id="m-step">0</div></div>
+            <div class="metric-card"><div class="label">Reward</div><div class="value" id="m-rew">0</div></div>
+            <div class="metric-card"><div class="label">Delivered</div><div class="value" id="m-del" style="color:var(--green)">0</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chart-grid">
+        <div class="chart-box">
+          <div class="chart-label">Reward per episode</div>
+          <canvas id="chart-rew" height="100"></canvas>
+        </div>
+        <div class="chart-box">
+          <div class="chart-label">Deliveries per episode</div>
+          <canvas id="chart-del" height="100"></canvas>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-hd">Episode Log</div>
+        <div class="log" id="main-log"></div>
+      </div>
+    </div>
+
+    <!-- VIZ -->
+    <div class="panel" id="tab-viz">
+      <div style="display:grid;grid-template-columns:380px 1fr;gap:20px;align-items:start">
+        <div>
+          <div class="section-hd">Q-Value Heatmap (max Q per cell)</div>
+          <canvas id="heatmap" width="380" height="380" style="border:1px solid var(--border);border-radius:10px;background:#111"></canvas>
+        </div>
+        <div>
+          <div class="section-hd">Learned Policy (greedy arrows)</div>
+          <canvas id="policy" width="380" height="380" style="border:1px solid var(--border);border-radius:10px;background:#111"></canvas>
+        </div>
+      </div>
+      <div class="controls">
+        <button onclick="loadViz()">↻ Refresh</button>
+      </div>
+      <div class="legend">
+        <div class="ld"><div class="dot" style="background:#c0392b"></div>High Q-value (confident)</div>
+        <div class="ld"><div class="dot" style="background:#e8c06e"></div>Medium</div>
+        <div class="ld"><div class="dot" style="background:#2980b9"></div>Low / unexplored</div>
+      </div>
+    </div>
+
+    <!-- INTERACT -->
+    <div class="panel" id="tab-interact">
+      <div style="display:grid;grid-template-columns:380px 1fr;gap:20px;align-items:start">
+        <div>
+          <div class="section-hd">Manual + Policy Control</div>
+          <canvas id="gridManual" width="380" height="380" style="border:1px solid var(--border);border-radius:10px;background:#111"></canvas>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div class="section-hd">State</div>
+          <div class="card-grid">
+            <div class="metric-card"><div class="label">Position</div><div class="value" id="i-pos" style="font-size:14px">(0,0)</div></div>
+            <div class="metric-card"><div class="label">Battery</div><div class="value" id="i-bat">100%</div></div>
+            <div class="metric-card"><div class="label">Deliveries</div><div class="value" id="i-del" style="color:var(--green)">0</div></div>
+            <div class="metric-card"><div class="label">Reward</div><div class="value" id="i-rew">0</div></div>
+          </div>
+          <div class="bat-bar" style="margin-top:-4px"><div class="bat-fill" id="i-bat-fill" style="width:100%;background:var(--green)"></div></div>
+
+          <div class="section-hd">Movement (Arrow Keys / WASD)</div>
+          <div class="keypad">
+            <div></div><button onclick="iStep(0)">↑</button><div></div>
+            <button onclick="iStep(2)">←</button><button onclick="resetInteract()" title="Reset">⟳</button><button onclick="iStep(3)">→</button>
+            <div></div><button onclick="iStep(1)">↓</button><div></div>
+          </div>
+
+          <div class="controls" style="margin-top:4px">
+            <button onclick="iPolicyStep()">🤖 Policy Step</button>
+            <button class="primary" onclick="runPolicy()">▶ Run Policy</button>
+            <button onclick="resetInteract()">↺ Reset</button>
+          </div>
+          <p style="font-size:11px;color:var(--muted)">Arrow keys or WASD move the agent.<br>Policy mode uses the trained Q-table.</p>
+        </div>
+      </div>
+      <div>
+        <div class="section-hd">Action Log</div>
+        <div class="log" id="interact-log"></div>
+      </div>
+    </div>
+
+    <!-- ANALYSIS -->
+    <div class="panel" id="tab-analysis">
+      <div class="section-hd">Hyperparameters (apply before training)</div>
+      <div class="card" style="display:flex;flex-direction:column;gap:10px">
+        <div class="param-row"><label>Learning rate (α)</label><input type="range" min="1" max="50" value="10" id="p-lr" oninput="updateParams()"><span class="val" id="v-lr">0.10</span></div>
+        <div class="param-row"><label>Discount (γ)</label><input type="range" min="50" max="99" value="95" id="p-gamma" oninput="updateParams()"><span class="val" id="v-gamma">0.95</span></div>
+        <div class="param-row"><label>Initial Epsilon (ε₀)</label><input type="range" min="1" max="100" value="100" id="p-epsilon" oninput="updateParams()"><span class="val" id="v-epsilon">1.00</span></div>
+        <div class="param-row"><label>Epsilon decay</label><input type="range" min="990" max="999" value="995" id="p-eps" oninput="updateParams()"><span class="val" id="v-eps">0.995</span></div>
+        <div class="param-row"><label>Battery capacity</label><input type="range" min="10" max="50" value="20" id="p-bat" oninput="updateParams()"><span class="val" id="v-bat">20</span></div>
+        <div class="param-row"><label>Delivery reward</label><input type="range" min="5" max="50" value="20" id="p-drel" oninput="updateParams()"><span class="val" id="v-drel">20</span></div>
+        <div class="param-row"><label>Step cost</label><input type="range" min="1" max="10" value="1" id="p-sc" oninput="updateParams()"><span class="val" id="v-sc">−1</span></div>
+        <div class="param-row"><label>Dead battery penalty</label><input type="range" min="5" max="50" value="20" id="p-dp" oninput="updateParams()"><span class="val" id="v-dp">−20</span></div>
+      </div>
+
+      <div class="section-hd">Performance</div>
+      <div class="card-grid" id="metrics-cards">
+        <div class="metric-card"><div class="label">Best Reward</div><div class="value" id="m-best">—</div></div>
+        <div class="metric-card"><div class="label">Avg Reward (last 20)</div><div class="value" id="m-avg">—</div></div>
+        <div class="metric-card"><div class="label">Avg Deliveries (last 20)</div><div class="value" id="m-adel" style="color:var(--green)">—</div></div>
+        <div class="metric-card"><div class="label">Max Deliveries</div><div class="value" id="m-mdel" style="color:var(--green)">—</div></div>
+      </div>
+
+      <div class="chart-grid">
+        <div class="chart-box"><div class="chart-label">Smoothed reward (20-ep window)</div><canvas id="chart-smooth" height="100"></canvas></div>
+        <div class="chart-box"><div class="chart-label">Epsilon decay</div><canvas id="chart-eps" height="100"></canvas></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+// ────────────────────────────────────────────────────────────────────────
+// Config & state
+// ────────────────────────────────────────────────────────────────────────
+let CFG = { grid:6, battery:20, chargers:[[0,0],[5,5]], deliveries:[[0,5],[5,0],[2,2],[3,4],[1,3],[4,1]], obstacles:[[1,1],[2,3],[3,2],[4,4]] };
+const CELL = 380 / 6;
+const ACTION_SYM = ['↑','↓','←','→'];
+
+let iState = { r:0, c:0, bat:20, deliveries:0, reward:0, delivered:[], done:false };
+let interactAgent = null;
+
+let charts = {};
+
+// ────────────────────────────────────────────────────────────────────────
+// Init
+// ────────────────────────────────────────────────────────────────────────
+async function init() {
+  const cfg = await fetch('/api/config').then(r=>r.json());
+  Object.assign(CFG, cfg);
+  drawGrid('gridCanvas', 0, 0, cfg.battery, []);
+  drawGrid('gridManual', 0, 0, cfg.battery, []);
+  initCharts();
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// Drawing
+// ────────────────────────────────────────────────────────────────────────
+function drawGrid(canvasId, agentR, agentC, bat, delivered) {
+  const cv = document.getElementById(canvasId);
+  if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const G = CFG.grid;
+  const delSet = new Set(delivered.map(d=>d[0]+','+d[1]));
+  ctx.clearRect(0,0,380,380);
+
+  for (let r=0;r<G;r++) for (let c=0;c<G;c++) {
+    const x=c*CELL, y=r*CELL;
+    const pos = r+','+c;
+    const isObs = CFG.obstacles.some(o=>o[0]===r&&o[1]===c);
+    const isChg = CFG.chargers.some(o=>o[0]===r&&o[1]===c);
+    const isDel = CFG.deliveries.some(o=>o[0]===r&&o[1]===c);
+
+    ctx.fillStyle = isObs ? '#1a1a22' : isChg ? '#0d2a1a' : isDel ? '#1e1800' : '#111';
+    ctx.fillRect(x+1,y+1,CELL-2,CELL-2);
+    ctx.strokeStyle='#2a2a35'; ctx.lineWidth=0.5; ctx.strokeRect(x,y,CELL,CELL);
+
+    ctx.font = `${CELL*0.38}px sans-serif`; ctx.textAlign='center'; ctx.textBaseline='middle';
+    if (isObs) { ctx.fillStyle='#444'; ctx.fillText('▪',x+CELL/2,y+CELL/2); }
+    else if (isChg) { ctx.fillText('⚡',x+CELL/2,y+CELL/2); }
+    else if (isDel) { ctx.fillText(delSet.has(pos)?'✅':'📦',x+CELL/2,y+CELL/2); }
+  }
+
+  // Agent
+  const ax=agentC*CELL+CELL/2, ay=agentR*CELL+CELL/2;
+  const pct=bat/CFG.battery;
+  ctx.beginPath(); ctx.arc(ax,ay,CELL*0.3,0,2*Math.PI);
+  ctx.fillStyle=pct>0.5?'#1a4a2e':pct>0.2?'#4a2e00':'#4a1010';
+  ctx.fill(); ctx.strokeStyle=pct>0.5?'#2ecc71':pct>0.2?'#f39c12':'#e74c3c'; ctx.lineWidth=2; ctx.stroke();
+  ctx.font=`${CELL*0.28}px sans-serif`; ctx.fillStyle='#fff'; ctx.fillText('🤖',ax,ay);
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// Training
+// ────────────────────────────────────────────────────────────────────────
+let sse = null;
+function startTraining() {
+  const eps = parseInt(document.getElementById('ep-count').value);
+  const params = getParams();
+  fetch('/api/train/start', {method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({episodes:eps, params})})
+    .then(r=>r.json()).then(()=>{
+      document.getElementById('btn-train').disabled=true;
+      document.getElementById('btn-pause').disabled=false;
+      document.getElementById('btn-stop').disabled=false;
+      setStatusPill('live','Training…');
+      connectSSE(eps);
+    });
+}
+function pauseTraining() {
+  fetch('/api/train/pause',{method:'POST'}).then(r=>r.json()).then(d=>{
+    document.getElementById('btn-pause').textContent=d.paused?'▶ Resume':'⏸ Pause';
+    setStatusPill(d.paused?'':'live', d.paused?'Paused':'Training…');
+  });
+}
+function stopTraining() {
+  fetch('/api/train/stop',{method:'POST'}).then(()=>{
+    if(sse){sse.close();sse=null;}
+    document.getElementById('btn-train').disabled=false;
+    document.getElementById('btn-pause').disabled=true;
+    document.getElementById('btn-stop').disabled=true;
+    document.getElementById('btn-pause').textContent='⏸ Pause';
+    setStatusPill('','Stopped');
+  });
+}
+function resetTraining() {
+  stopTraining();
+  fetch('/api/train/reset',{method:'POST'}).then(()=>{
+    drawGrid('gridCanvas',0,0,CFG.battery,[]);
+    setStatusPill('','Idle');
+    document.getElementById('ep-pill').textContent='Episode 0 / 200';
+    document.getElementById('ep-prog').style.width='0%';
+    charts['rew']&&clearChart('rew');
+    charts['del']&&clearChart('del');
+    addLog('main-log','Training reset.','b');
+  });
+}
+
+function connectSSE(totalEps) {
+  if(sse) sse.close();
+  sse = new EventSource('/api/train/stream');
+  let lastUpdate=0;
+  const anim = document.getElementById('anim-speed').value;
+
+  sse.onmessage = e=>{
+    const d=JSON.parse(e.data);
+    // ignore heartbeats and the initial connected message
+    if(d.type==='heartbeat' || d.type==='connected') return;
+
+    const ep=d.ep, rew=d.reward, del=d.deliveries, eps=d.epsilon;
+    const pct=Math.round(ep/totalEps*100);
+    document.getElementById('ep-prog').style.width=pct+'%';
+    document.getElementById('ep-pill').textContent=`Episode ${ep} / ${totalEps}`;
+
+    // Sidebar stats
+    document.getElementById('sb-rew').textContent=rew.toFixed(1);
+    document.getElementById('sb-del').textContent=del;
+    document.getElementById('sb-eps').textContent=eps.toFixed(3);
+
+    // Metrics cards
+    document.getElementById('m-rew').textContent=rew.toFixed(1);
+    document.getElementById('m-del').textContent=del;
+
+    // Draw last frame
+    if(d.frames&&d.frames.length){
+      const f=d.frames[d.frames.length-1];
+      const bat = f.bat, pos = [f.r, f.c];
+      const batPct=Math.round(bat/CFG.battery*100);
+      document.getElementById('sb-bat').textContent=batPct+'%';
+      document.getElementById('sb-bat-fill').style.width=batPct+'%';
+      document.getElementById('sb-bat-fill').style.background=batPct>50?'var(--green)':batPct>20?'var(--amber)':'var(--red)';
+      document.getElementById('m-pos').textContent=`(${f.r},${f.c})`;
+      document.getElementById('m-step').textContent=d.steps||'—';
+      drawGrid('gridCanvas', f.r, f.c, f.bat, f.delivered||[]);
+    }
+
+    const now=Date.now();
+    if(now-lastUpdate>300){
+      lastUpdate=now;
+      fetchHistory();
+    }
+
+    if(rew>0) addLog('main-log',`Ep ${ep}: reward=${rew}, deliveries=${del}, ε=${eps.toFixed(3)}`,'g');
+    else addLog('main-log',`Ep ${ep}: reward=${rew}, deliveries=${del}, ε=${eps.toFixed(3)}`,'');
+
+    if(d.type==='done'){
+      sse.close(); sse=null;
+      document.getElementById('btn-train').disabled=false;
+      document.getElementById('btn-pause').disabled=true;
+      document.getElementById('btn-stop').disabled=true;
+      setStatusPill('','Complete');
+      fetchHistory(); fetchMetrics();
+      addLog('main-log','Training complete!','b');
+    }
+  };
+  sse.onerror=()=>{ sse.close(); sse=null; setStatusPill('','Error'); };
+}
+
+async function fetchHistory() {
+  const h=await fetch('/api/train/history').then(r=>r.json());
+  updateChart('rew', h.rewards, 'rgba(231,76,60,0.8)');
+  updateChart('del', h.deliveries, 'rgba(46,204,113,0.8)');
+  if(h.rewards.length>0){
+    const w=20, r=h.rewards;
+    const smooth=r.map((_,i)=>{const s=r.slice(Math.max(0,i-w+1),i+1);return s.reduce((a,b)=>a+b,0)/s.length;});
+    updateChart('smooth', smooth, 'rgba(155,89,182,0.8)');
+    updateChart('eps', h.epsilon, 'rgba(243,156,18,0.8)');
+  }
+}
+
+async function fetchMetrics() {
+  const m=await fetch('/api/metrics').then(r=>r.json());
+  if(!m.total_episodes) return;
+  document.getElementById('m-best').textContent=m.best_reward.toFixed(1);
+  document.getElementById('m-avg').textContent=m.avg_reward_last20.toFixed(1);
+  document.getElementById('m-adel').textContent=m.avg_deliveries_last20.toFixed(2);
+  document.getElementById('m-mdel').textContent=m.max_deliveries;
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// Charts (Chart.js)
+// ────────────────────────────────────────────────────────────────────────
+function initCharts() {
+  const opts = {
+    responsive:true, maintainAspectRatio:false, animation:{duration:0},
+    plugins:{legend:{display:false}},
+    scales:{
+      x:{ticks:{color:'#555',maxTicksLimit:8},grid:{color:'#1e1e24'}},
+      y:{ticks:{color:'#555'},grid:{color:'#1e1e24'}}
+    }
+  };
+  ['rew','del','smooth','eps'].forEach(id=>{
+    const cv=document.getElementById('chart-'+id);
+    if(!cv) return;
+    charts[id]=new Chart(cv,{type:'line',data:{labels:[],datasets:[{data:[],borderWidth:1.5,pointRadius:0,fill:true,tension:0.3}]},options:{...opts}});
+  });
+}
+
+function updateChart(id, data, color) {
+  const c=charts[id]; if(!c) return;
+  c.data.labels=data.map((_,i)=>i+1);
+  c.data.datasets[0].data=data;
+  c.data.datasets[0].borderColor=color;
+  c.data.datasets[0].backgroundColor=color.replace('0.8','0.1');
+  c.update('none');
+}
+
+function clearChart(id) {
+  const c=charts[id]; if(!c) return;
+  c.data.labels=[]; c.data.datasets[0].data=[]; c.update('none');
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// Heatmap / Policy Viz
+// ────────────────────────────────────────────────────────────────────────
+async function loadViz() {
+  const d=await fetch('/api/qtable').then(r=>r.json());
+  const G=CFG.grid;
+
+  // Heatmap
+  const hm=document.getElementById('heatmap'); const hctx=hm.getContext('2d');
+  hctx.clearRect(0,0,380,380);
+  const allQ=d.heatmap.flat().filter(v=>v!==null);
+  const mn=Math.min(...allQ)||0, mx=Math.max(...allQ)||1;
+  for(let r=0;r<G;r++) for(let c=0;c<G;c++){
+    const x=c*CELL,y=r*CELL;
+    const isObs=CFG.obstacles.some(o=>o[0]===r&&o[1]===c);
+    if(isObs){hctx.fillStyle='#1a1a22';hctx.fillRect(x+1,y+1,CELL-2,CELL-2);continue;}
+    const v=d.heatmap[r][c];
+    const t=Math.max(0,Math.min(1,(v-mn)/(mx-mn)));
+    // Blue → amber → red gradient
+    let rr,gg,bb;
+    if(t<0.5){rr=41+t*2*160;gg=128-t*2*40;bb=185-t*2*40;}
+    else{rr=201+(t-0.5)*2*(-10);gg=88-(t-0.5)*2*80;bb=105-(t-0.5)*2*100;}
+    hctx.fillStyle=`rgb(${Math.round(rr)},${Math.round(gg)},${Math.round(bb)})`;
+    hctx.fillRect(x+1,y+1,CELL-2,CELL-2);
+    hctx.strokeStyle='#1a1a22';hctx.lineWidth=0.5;hctx.strokeRect(x,y,CELL,CELL);
+    hctx.fillStyle='rgba(255,255,255,0.75)';hctx.font=`${CELL*0.2}px monospace`;
+    hctx.textAlign='center';hctx.textBaseline='middle';
+    hctx.fillText(v.toFixed(1),x+CELL/2,y+CELL/2);
+  }
+
+  // Policy
+  const pc=document.getElementById('policy'); const pctx=pc.getContext('2d');
+  pctx.clearRect(0,0,380,380);
+  for(let r=0;r<G;r++) for(let c=0;c<G;c++){
+    const x=c*CELL,y=r*CELL;
+    const isObs=CFG.obstacles.some(o=>o[0]===r&&o[1]===c);
+    pctx.fillStyle=isObs?'#1a1a22':'#111';pctx.fillRect(x+1,y+1,CELL-2,CELL-2);
+    pctx.strokeStyle='#2a2a35';pctx.lineWidth=0.5;pctx.strokeRect(x,y,CELL,CELL);
+    if(isObs) continue;
+    const a=d.policy[r][c];
+    pctx.font=`${CELL*0.38}px sans-serif`;pctx.textAlign='center';pctx.textBaseline='middle';
+    pctx.fillStyle='#aaa';pctx.fillText(ACTION_SYM[a],x+CELL/2,y+CELL/2);
+    const isChg=CFG.chargers.some(o=>o[0]===r&&o[1]===c);
+    const isDel=CFG.deliveries.some(o=>o[0]===r&&o[1]===c);
+    if(isChg){pctx.font=`${CELL*0.22}px sans-serif`;pctx.fillText('⚡',x+CELL*0.82,y+CELL*0.22);}
+    if(isDel){pctx.font=`${CELL*0.22}px sans-serif`;pctx.fillText('📦',x+CELL*0.18,y+CELL*0.22);}
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// Interact tab
+// ────────────────────────────────────────────────────────────────────────
+async function resetInteract() {
+  const d=await fetch('/api/interact/reset',{method:'POST'}).then(r=>r.json());
+  applyInteractState(d);
+  document.getElementById('interact-log').innerHTML='';
+  addLog('interact-log','Episode reset.','b');
+}
+
+async function iStep(action) {
+  const d=await fetch('/api/interact/step',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action})}).then(r=>r.json());
+  if(d.error==='episode_done'){addLog('interact-log','Episode done. Reset to play again.','r');return;}
+  applyInteractState(d);
+  const msg=`${ACTION_SYM[action]} ${d.action_name}: reward=${d.reward}, bat=${d.battery}`;
+  addLog('interact-log',msg,d.reward>0?'g':d.reward<-1?'r':'');
+}
+
+async function iPolicyStep() {
+  const d=await fetch('/api/interact/step',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({use_policy:true})}).then(r=>r.json());
+  if(d.error) return;
+  applyInteractState(d);
+  addLog('interact-log',`Policy: ${d.action_name}, reward=${d.reward}`,'b');
+}
+
+let policyInterval=null;
+function runPolicy() {
+  if(policyInterval) return;
+  policyInterval=setInterval(async()=>{
+    const d=await fetch('/api/interact/step',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({use_policy:true})}).then(r=>r.json());
+    applyInteractState(d);
+    if(d.done||d.error){clearInterval(policyInterval);policyInterval=null;addLog('interact-log','Policy run complete.','b');}
+  },250);
+}
+
+function applyInteractState(d) {
+  const [r,c,b]=d.state||[0,0,CFG.battery];
+  iState={r,c,bat:b,deliveries:d.deliveries,reward:d.total_reward,delivered:d.delivered||[],done:d.done};
+  drawGrid('gridManual',r,c,b,d.delivered||[]);
+  const pct=Math.round(b/CFG.battery*100);
+  document.getElementById('i-pos').textContent=`(${r},${c})`;
+  document.getElementById('i-bat').textContent=pct+'%';
+  document.getElementById('i-bat-fill').style.width=pct+'%';
+  document.getElementById('i-bat-fill').style.background=pct>50?'var(--green)':pct>20?'var(--amber)':'var(--red)';
+  document.getElementById('i-del').textContent=d.deliveries;
+  document.getElementById('i-rew').textContent=(d.total_reward||0).toFixed(1);
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// Params
+// ────────────────────────────────────────────────────────────────────────
+function getParams() {
+  return {
+    lr: document.getElementById('p-lr').value/100,
+    gamma: document.getElementById('p-gamma').value/100,
+    epsilon: document.getElementById('p-epsilon').value/100,
+    eps_decay: document.getElementById('p-eps').value/1000,
+    battery: document.getElementById('p-bat').value,
+    del_rew: document.getElementById('p-drel').value,
+    step_cost: document.getElementById('p-sc').value,
+    dead_pen: document.getElementById('p-dp').value,
+  };
+}
+function updateParams() {
+  document.getElementById('v-lr').textContent=(document.getElementById('p-lr').value/100).toFixed(2);
+  document.getElementById('v-gamma').textContent=(document.getElementById('p-gamma').value/100).toFixed(2);
+  document.getElementById('v-epsilon').textContent=(document.getElementById('p-epsilon').value/100).toFixed(2);
+  document.getElementById('v-eps').textContent=(document.getElementById('p-eps').value/1000).toFixed(3);
+  document.getElementById('v-bat').textContent=document.getElementById('p-bat').value;
+  document.getElementById('v-drel').textContent=document.getElementById('p-drel').value;
+  document.getElementById('v-sc').textContent='−'+document.getElementById('p-sc').value;
+  document.getElementById('v-dp').textContent='−'+document.getElementById('p-dp').value;
+}
+
+// ────────────────────────────────────────────────────────────────────────
+// Utils
+// ────────────────────────────────────────────────────────────────────────
+function switchTab(t) {
+  ['train','viz','interact','analysis'].forEach(n=>{
+    document.getElementById('tab-'+n).classList.toggle('active',n===t);
+    document.getElementById('nav-'+n).classList.toggle('active',n===t);
+  });
+  if(t==='viz') loadViz();
+  if(t==='interact') resetInteract();
+  if(t==='analysis'){fetchHistory();fetchMetrics();}
+}
+
+function setStatusPill(cls, text) {
+  const p=document.getElementById('status-pill');
+  p.textContent=text; p.className='pill '+(cls==='live'?'live':'');
+}
+
+function addLog(id, msg, cls) {
+  const log=document.getElementById(id); if(!log) return;
+  const d=document.createElement('div'); d.className='e '+(cls||''); d.textContent=msg;
+  log.appendChild(d); log.scrollTop=log.scrollHeight;
+  if(log.children.length>300) log.removeChild(log.firstChild);
+}
+
+// Keyboard
+document.addEventListener('keydown',e=>{
+  if(document.getElementById('tab-interact').classList.contains('active')){
+    if(e.key==='ArrowUp'||e.key==='w'){iStep(0);e.preventDefault();}
+    if(e.key==='ArrowDown'||e.key==='s'){iStep(1);e.preventDefault();}
+    if(e.key==='ArrowLeft'||e.key==='a'){iStep(2);e.preventDefault();}
+    if(e.key==='ArrowRight'||e.key==='d'){iStep(3);e.preventDefault();}
+  }
+});
+
+init();
+</script>
+</body>
+</html>
